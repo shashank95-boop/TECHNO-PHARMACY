@@ -1,0 +1,405 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection probe document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isTokenAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'vadhanshashank95@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isTokenAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRider() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/riders/$(request.auth.uid));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRider(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'phone', 'vehicleNumber', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'phone', 'vehicleNumber', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 24 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'phone', 'addressLine', 'city',
+          'state', 'pincode', 'role', 'profileComplete', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'addressLine', 'city',
+          'state', 'pincode', 'role', 'profileComplete', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
+        data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 250 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
+        data.pincode is string && data.pincode.size() >= 5 && data.pincode.size() <= 10 &&
+        data.pincode.matches('^[0-9]{5,10}$') &&
+        data.role in ['customer', 'rider', 'admin'] &&
+        data.profileComplete is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCartItem(data) {
+      return data.keys().hasAll([
+          'productId', 'name', 'brand', 'category', 'price', 'mrp',
+          'discountPercentage', 'imageUrl', 'requiresPrescription',
+          'quantity', 'addedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'name', 'brand', 'category', 'price', 'mrp',
+          'discountPercentage', 'imageUrl', 'requiresPrescription',
+          'quantity', 'addedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.productId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 180 &&
+        data.brand is string && data.brand.size() >= 2 && data.brand.size() <= 80 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.price is number && data.price > 0 && data.price <= 500000 &&
+        data.mrp is number && data.mrp >= data.price && data.mrp <= 500000 &&
+        data.discountPercentage is number && data.discountPercentage >= 0 && data.discountPercentage <= 95 &&
+        data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500 &&
+        data.requiresPrescription is bool &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 50 &&
+        data.addedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'brand', 'category', 'subcategory', 'price', 'mrp',
+          'discountPercentage', 'stockCount', 'requiresPrescription', 'description',
+          'composition', 'usageInstructions', 'imageUrl', 'searchKeywords',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'brand', 'category', 'subcategory', 'price', 'mrp',
+          'discountPercentage', 'stockCount', 'requiresPrescription', 'description',
+          'composition', 'usageInstructions', 'imageUrl', 'searchKeywords',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 180 &&
+        data.brand is string && data.brand.size() >= 2 && data.brand.size() <= 80 &&
+        data.category in [
+          'Prescription Medicines', 'OTC', 'Personal Care',
+          'Baby Care', 'Devices', 'Ayurveda', 'Supplements'
+        ] &&
+        data.subcategory is string && data.subcategory.size() >= 2 && data.subcategory.size() <= 80 &&
+        data.price is number && data.price > 0 && data.price <= 500000 &&
+        data.mrp is number && data.mrp >= data.price && data.mrp <= 500000 &&
+        data.discountPercentage is number && data.discountPercentage >= 0 && data.discountPercentage <= 95 &&
+        data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 100000 &&
+        data.requiresPrescription is bool &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+        data.composition is string && data.composition.size() >= 2 && data.composition.size() <= 300 &&
+        data.usageInstructions is string && data.usageInstructions.size() >= 5 && data.usageInstructions.size() <= 500 &&
+        data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500 &&
+        data.searchKeywords is list && data.searchKeywords.size() >= 1 && data.searchKeywords.size() <= 15 &&
+        data.searchKeywords[0] is string &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderId', 'userId', 'customerName', 'customerPhone', 'customerEmail',
+          'addressLine', 'city', 'state', 'pincode', 'items', 'itemCount',
+          'subtotal', 'discountTotal', 'deliveryFee', 'totalAmount',
+          'paymentMethod', 'paymentStatus', 'requiresPrescription', 'prescriptionUrl',
+          'status', 'riderId', 'riderName', 'riderPhone', 'statusHistory',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'userId', 'customerName', 'customerPhone', 'customerEmail',
+          'addressLine', 'city', 'state', 'pincode', 'items', 'itemCount',
+          'subtotal', 'discountTotal', 'deliveryFee', 'totalAmount',
+          'paymentMethod', 'paymentStatus', 'requiresPrescription', 'prescriptionUrl',
+          'status', 'riderId', 'riderName', 'riderPhone', 'statusHistory',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.orderId) &&
+        isValidId(data.userId) &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+        data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 20 &&
+        data.customerEmail is string && data.customerEmail.size() <= 254 &&
+        data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 250 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
+        data.pincode is string && data.pincode.size() >= 5 && data.pincode.size() <= 10 &&
+        data.pincode.matches('^[0-9]{5,10}$') &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.items[0] is map &&
+        data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500 &&
+        data.subtotal is number && data.subtotal > 0 &&
+        data.discountTotal is number && data.discountTotal >= 0 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        data.paymentMethod in ['UPI', 'CARD', 'COD'] &&
+        data.paymentStatus in ['pending', 'paid'] &&
+        data.requiresPrescription is bool &&
+        data.prescriptionUrl is string && data.prescriptionUrl.size() <= 1000 &&
+        (!data.requiresPrescription || data.prescriptionUrl.matches('^https://.*')) &&
+        data.status in [
+          'Order Placed', 'Packed', 'Picked up by Rider',
+          'Out for Delivery', 'Delivered', 'Cancelled'
+        ] &&
+        data.riderId is string && data.riderId.size() <= 128 &&
+        data.riderName is string && data.riderName.size() <= 100 &&
+        data.riderPhone is string && data.riderPhone.size() <= 20 &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 12 &&
+        data.statusHistory[0] is map &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRiderTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'Order Placed' && nextStatus == 'Packed') ||
+        (prevStatus == 'Packed' && nextStatus == 'Picked up by Rider') ||
+        (prevStatus == 'Picked up by Rider' && nextStatus == 'Out for Delivery') ||
+        (prevStatus == 'Out for Delivery' && nextStatus == 'Delivered');
+    }
+
+    // --- Collection Rules ---
+
+    // Admins Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isTokenAdmin();
+      allow create: if isValidId(adminId) &&
+        isAdmin() &&
+        isValidAdmin(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Riders Registry
+    match /riders/{riderId} {
+      allow get: if isValidId(riderId) && (isOwner(riderId) || isAdmin());
+      allow list: if isTokenAdmin();
+      allow create: if isValidId(riderId) &&
+        isVerifiedUser() &&
+        isOwner(riderId) &&
+        isValidRider(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(riderId) &&
+        isVerifiedUser() &&
+        isValidRider(incoming()) &&
+        (isOwner(riderId) || isAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'vehicleNumber', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(riderId) && isAdmin();
+    }
+
+    // Users & Private PII
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isTokenAdmin();
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        (incoming().role in ['customer', 'rider'] || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phone', 'addressLine', 'city',
+              'state', 'pincode', 'profileComplete', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().role == 'customer' &&
+            incoming().role == 'rider' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Persistent User Cart Subcollection
+      match /cart/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(itemId) &&
+          isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidCartItem(incoming()) &&
+          incoming().productId == itemId &&
+          incoming().addedAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(itemId) &&
+          isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidCartItem(incoming()) &&
+          incoming().productId == existing().productId &&
+          incoming().addedAt == existing().addedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isVerifiedUser() && isOwner(userId);
+      }
+    }
+
+    // 10,000-Product Pharmacy Catalog
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isValidId(productId) &&
+        isAdmin() &&
+        isValidProduct(incoming()) &&
+        incoming().id == productId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) &&
+        isAdmin() &&
+        isValidProduct(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'brand', 'category', 'subcategory', 'price', 'mrp',
+          'discountPercentage', 'stockCount', 'requiresPrescription', 'description',
+          'composition', 'usageInstructions', 'imageUrl', 'searchKeywords', 'updatedAt'
+        ]);
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // Orders & Real-Time Rider Tracking
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().riderId == request.auth.uid ||
+        isRider() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.riderId == request.auth.uid ||
+        isTokenAdmin()
+      );
+      allow create: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        incoming().orderId == orderId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'Order Placed' &&
+        incoming().riderId == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            !(existing().status in ['Delivered', 'Cancelled']) && (
+              (
+                existing().userId == request.auth.uid &&
+                existing().status == 'Order Placed' &&
+                incoming().status == 'Cancelled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt'])
+              ) ||
+              (
+                isRider() &&
+                existing().riderId == '' &&
+                incoming().riderId == request.auth.uid &&
+                existing().status == 'Order Placed' &&
+                incoming().status == 'Packed' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'riderId', 'riderName', 'riderPhone', 'status', 'statusHistory', 'updatedAt'
+                ])
+              ) ||
+              (
+                isRider() &&
+                existing().riderId == request.auth.uid &&
+                isValidRiderTransition(existing().status, incoming().status) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'paymentStatus', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+  }
+}

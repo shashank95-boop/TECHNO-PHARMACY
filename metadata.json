@@ -1,0 +1,8 @@
+{
+  "name": "Techno Pharmacy",
+  "description": "Techno Pharmacy is a full-stack clinical e-commerce pharmacy with real Firebase authentication, a 10,000-product catalog, prescription verification uploads, and real-time rider order tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
